@@ -3,14 +3,14 @@
 import { useParams } from "next/navigation"
 
 import AdminLayout from "@modules/dashboard/layout/AdminLayout"
-import LabDetail from "@modules/dashboard/components/pages/Home/LabDetail"
+import BusinessApplication from "@modules/dashboard/components/pages/Account/BusinessApplication"
 
 export default function LabDetailPage() {
   const params = useParams<{ id: string }>()
 
   return (
     <AdminLayout>
-      <LabDetail id={params.id ?? ""} />
+      <BusinessApplication kind="LAB" id={params.id ?? ""} />
     </AdminLayout>
   )
 }

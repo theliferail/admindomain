@@ -17,7 +17,7 @@ export async function approveOrganization(organizationId: string) {
 
   try {
     const { data } = await axiosInstance.post<ApproveOrganizationResponse>(
-      `/api/onboarding/organizations/${organizationId}/approve`,
+      `/onboarding/organizations/${organizationId}/approve`,
     );
 
     return data;

@@ -2,9 +2,15 @@ import type { AxiosError } from "axios";
 
 import axiosInstance from "@shared/lib/axiosInstance";
 
-export type OrganizationType = "HOSPITAL" | "PHARMACY" | "LAB";
+export type OrganizationType = "HOSPITAL" | "PHARMACY" | "LABORATORY";
 
-export type OrganizationStatus = "PENDING_ONBOARDING" | "APPROVED" | "REJECTED";
+export type OrganizationStatus =
+  | "PENDING_ONBOARDING"
+  | "PENDING_APPROVAL"
+  | "ACTIVE"
+  | "DECLINED"
+  | "SUSPENDED"
+  | "DELETED";
 
 export type Organization = {
   id: string;
@@ -15,6 +21,7 @@ export type Organization = {
   status: OrganizationStatus;
   createdByUserId: string;
   adminUserId: string;
+  /** Not returned by the API: filled in client-side by `linkOrganizations`. */
   hospitalId?: string;
   pharmacyId?: string;
   labId?: string;

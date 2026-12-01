@@ -1,243 +1,257 @@
 "use client"
 
-import { useState } from "react"
-import { ArrowLeft, ChevronRight } from "lucide-react"
-import Image from "next/image"
-import { useRouter } from "next/navigation"
+import { useCallback, useEffect, useState } from "react"
+import { Mail, Phone } from "lucide-react"
 import { toast } from "sonner"
 
-import { approveDoctor } from "@/actions/doctors/approveDoctor"
+import { approveDoctor, type Doctor } from "@/actions/doctors/approveDoctor"
+import { fetchDoctorByUserId } from "@/actions/doctors/getDoctors"
 import { rejectDoctor } from "@/actions/doctors/rejectDoctor"
+import { getHospitalById } from "@/actions/hospitals/gethospitalbyid"
+import { fetchUserById } from "@/actions/users/usersbyid"
+import type { User } from "@/actions/users/totalusers"
+
 import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@shared/components/ui/alert-dialog"
-import { Button } from "@shared/components/ui/button"
+  Card,
+  DocumentGrid,
+  FieldGrid,
+  PageHeader,
+  ProfileSummary,
+  ReviewPanel,
+  StatePanel,
+  formatDate,
+  humanize,
+  yesNo,
+} from "./ReviewUI"
 
 export interface DoctorApplicationProps {
-  name: string
-  code: string
-  doctorId: string
-  status?: string
-  avatarUrl?: string
-  profileError?: string | null
+  /** RBAC user ID from the Account Mgmt list. */
+  userId: string
 }
 
-type Decision = "approved" | "rejected"
+export default function DoctorApplication({ userId }: DoctorApplicationProps) {
+  const [user, setUser] = useState<User | null>(null)
+  const [doctor, setDoctor] = useState<Doctor | null>(null)
+  const [hospitalName, setHospitalName] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-const formatStatus = (status: string) =>
-  status
-    .toLowerCase()
-    .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ")
+  const fetchDetails = useCallback(
+    () => Promise.allSettled([fetchUserById(userId), fetchDoctorByUserId(userId)]),
+    [userId],
+  )
 
-const INFO_SECTIONS = [
-  { label: "Personal Information", slug: "personal-information" },
-  { label: "Professional Information", slug: "professional-information" },
-  { label: "Schedule", slug: "schedule" },
-]
+  const applyDetails = useCallback(
+    ([userResult, doctorResult]: Awaited<ReturnType<typeof fetchDetails>>) => {
+      setUser(userResult.status === "fulfilled" ? userResult.value.data : null)
 
-export default function DoctorApplication({
-  name,
-  code,
-  doctorId,
-  status = "Unverified",
-  avatarUrl,
-  profileError,
-}: DoctorApplicationProps) {
-  const router = useRouter()
-  const [approving, setApproving] = useState(false)
-  const [rejecting, setRejecting] = useState(false)
-  const [decision, setDecision] = useState<Decision | null>(null)
-  const [reviewedStatus, setReviewedStatus] = useState<string | null>(null)
-  const [rejectOpen, setRejectOpen] = useState(false)
-  const [reason, setReason] = useState("")
+      if (doctorResult.status === "rejected") {
+        setDoctor(null)
+        setLoadError(
+          doctorResult.reason instanceof Error
+            ? doctorResult.reason.message
+            : "Unable to load this doctor's profile.",
+        )
+      } else {
+        setDoctor(doctorResult.value)
+        setLoadError(null)
+      }
 
-  const busy = approving || rejecting
-  const actionsDisabled = busy || decision !== null || !doctorId
-  const displayStatus = formatStatus(reviewedStatus ?? status)
+      setLoading(false)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!userId) return
+    let cancelled = false
+    fetchDetails().then((results) => {
+      if (!cancelled) applyDetails(results)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [userId, fetchDetails, applyDetails])
+
+  const load = () => {
+    setLoading(true)
+    setLoadError(null)
+    void fetchDetails().then(applyDetails)
+  }
+
+  useEffect(() => {
+    const hospitalId = doctor?.affiliateHospital
+    if (!hospitalId) return
+    getHospitalById(hospitalId)
+      .then((res) => setHospitalName(res.data.hospitalName))
+      .catch(() => setHospitalName(null))
+  }, [doctor?.affiliateHospital])
 
   const handleApprove = async () => {
-    setApproving(true)
+    if (!doctor) return false
     try {
-      const res = await approveDoctor(doctorId)
-      setReviewedStatus(res.data.status)
-      setDecision("approved")
-      toast.success(res.message || `${name} approved successfully.`)
+      const res = await approveDoctor(doctor.id)
+      setDoctor((prev) => (prev ? { ...prev, ...res.data } : res.data))
+      toast.success(res.message || "Application approved.")
+      return true
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Unable to approve doctor.")
-    } finally {
-      setApproving(false)
+      return false
     }
   }
 
-  const handleReject = async () => {
-    if (!reason.trim()) {
-      toast.error("Please enter a reason for rejecting this application.")
-      return
-    }
-
-    setRejecting(true)
+  const handleReject = async (reason: string) => {
+    if (!doctor) return false
     try {
-      const res = await rejectDoctor(doctorId, { reason })
-      setReviewedStatus(res.data.status)
-      setDecision("rejected")
-      setRejectOpen(false)
-      setReason("")
-      toast.success(res.message || `${name}'s application was rejected.`)
+      const res = await rejectDoctor(doctor.id, { reason })
+      setDoctor((prev) => (prev ? { ...prev, ...res.data } : res.data))
+      toast.success(res.message || "Application rejected.")
+      return true
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Unable to reject doctor.")
-    } finally {
-      setRejecting(false)
+      return false
     }
+  }
+
+  const fullName =
+    [doctor?.firstName, doctor?.middleName, doctor?.lastName].filter(Boolean).join(" ") ||
+    [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+    "Doctor"
+
+  if (loading) {
+    return (
+      <section className="flex flex-col gap-6">
+        <PageHeader title="Doctor Application" />
+        <StatePanel title="Loading doctor details…" />
+      </section>
+    )
+  }
+
+  if (!doctor) {
+    return (
+      <section className="flex flex-col gap-6">
+        <PageHeader title="Doctor Application" />
+        {loadError ? (
+          <StatePanel title={loadError} description="Check your connection and try again." onRetry={load} />
+        ) : (
+          <StatePanel
+            title={`${fullName} hasn't completed a doctor profile yet.`}
+            description="There's nothing to review until they submit their doctor registration."
+          />
+        )}
+      </section>
+    )
   }
 
   return (
-    <section className="flex flex-col gap-8">
-      <div className="flex items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => router.back()}
-          aria-label="Go back"
-          className="flex items-center gap-2 px-4 py-2 text-base font-medium rounded-lg border-[#DADBF7] text-[#29196E] shadow-[0_10px_30px_-24px_rgba(9,84,235,0.5)] hover:bg-[#EEF2FF]"
-        >
-          <ArrowLeft className="h-5 w-5" />
-          Back
-        </Button>
-        <h1 className="text-2xl font-semibold text-[#042362]">
-          Doctor Application
-        </h1>
-      </div>
+    <section className="flex flex-col gap-6">
+      <PageHeader title="Doctor Application" />
 
-      <div className="flex items-center gap-5">
-        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[#E5E7F5]">
-          {avatarUrl ? (
-            <Image
-              src={avatarUrl}
-              alt={name}
-              width={64}
-              height={64}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-xl font-semibold text-[#7A819F]">
-              {name.charAt(0)}
-            </div>
-          )}
-        </div>
-        <div className="flex flex-col">
-          <span className="text-sm text-[#7A819F]">
-            Status: <span className="font-semibold text-[#1E1E1E]">{displayStatus}</span>
-          </span>
-          {profileError && (
-            <span className="mt-1 text-sm text-red-500">{profileError}</span>
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-10">
-        <div className="flex flex-1 flex-col gap-0">
-          {INFO_SECTIONS.map((section) => (
-            <button
-              key={section.label}
-              type="button"
-              onClick={() =>
-                router.push(`/dashboard/account/${code}/${section.slug}`)
-              }
-              className="flex w-full items-center justify-between border-b border-[#E5E7F5] px-4 py-4 text-sm font-medium text-[#1E1E1E] transition hover:bg-[#F9F9FF]"
-            >
-              <span>{section.label}</span>
-              <ChevronRight className="h-4 w-4 text-[#7A819F]" />
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-col gap-3 lg:w-[240px]">
-          <Button
-            type="button"
-            onClick={handleApprove}
-            disabled={actionsDisabled}
-            className="h-11 w-full rounded-lg bg-[#5117EA] text-sm font-semibold text-white shadow-[0_14px_30px_-14px_rgba(81,23,234,0.65)] transition hover:bg-[#3A0FC5]"
-          >
-            {approving
-              ? "Approving…"
-              : decision === "approved"
-                ? "Application approved"
-                : "Approve application"}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 w-full rounded-lg border-[#5117EA] text-sm font-semibold text-[#5117EA] transition hover:bg-[#F3EDFF]"
-          >
-            Request more information
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setRejectOpen(true)}
-            disabled={actionsDisabled}
-            className="h-11 w-full rounded-lg border-red-400 text-sm font-semibold text-red-500 transition hover:bg-red-50"
-          >
-            {decision === "rejected" ? "Application rejected" : "Reject application"}
-          </Button>
-        </div>
-      </div>
-
-      <AlertDialog
-        open={rejectOpen}
-        onOpenChange={(open) => {
-          if (rejecting) return
-          setRejectOpen(open)
-          if (!open) setReason("")
-        }}
+      <ProfileSummary
+        name={fullName}
+        status={doctor.status}
+        imageUrl={doctor.profilePicture}
+        subtitle={`${humanize(doctor.medicalSpecialty) ?? "Specialty not provided"}${
+          doctor.yearsOfPractice ? ` · ${doctor.yearsOfPractice} yrs experience` : ""
+        }`}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Reject application</AlertDialogTitle>
-            <AlertDialogDescription>
-              Tell <span className="font-semibold">{name}</span> why their
-              application is being rejected.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <textarea
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. Medical license image is unreadable"
-            rows={4}
-            disabled={rejecting}
-            aria-label="Reason for rejection"
-            className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm text-[#1E1E1E] outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100 disabled:opacity-60"
-          />
-          <AlertDialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setRejectOpen(false)
-                setReason("")
-              }}
-              disabled={rejecting}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={handleReject}
-              disabled={rejecting || !reason.trim()}
-              className="bg-red-600 text-white hover:bg-red-700"
-            >
-              {rejecting ? "Rejecting…" : "Reject"}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        {user?.email && (
+          <a href={`mailto:${user.email}`} className="inline-flex items-center gap-1.5 hover:text-[#1D4ED8]">
+            <Mail className="h-4 w-4" />
+            {user.email}
+          </a>
+        )}
+        {user?.phone && (
+          <a href={`tel:${user.phone}`} className="inline-flex items-center gap-1.5 hover:text-[#1D4ED8]">
+            <Phone className="h-4 w-4" />
+            {user.phone}
+          </a>
+        )}
+      </ProfileSummary>
+
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          <Card title="Personal Information">
+            <FieldGrid
+              fields={[
+                { label: "First name", value: doctor.firstName },
+                { label: "Middle name", value: doctor.middleName },
+                { label: "Last name", value: doctor.lastName },
+                { label: "Gender", value: humanize(doctor.gender) },
+                { label: "Date of birth", value: formatDate(doctor.dateOfBirth) },
+                { label: "Email", value: user?.email },
+                { label: "Phone", value: user?.phone },
+                { label: "State of residence", value: doctor.currentStateOfResidence },
+                { label: "LGA", value: doctor.lga },
+                { label: "Preferred language", value: doctor.preferredLanguage },
+                { label: "Communication preference", value: humanize(doctor.communicationPreference) },
+              ]}
+            />
+          </Card>
+
+          <Card title="Professional Information">
+            <FieldGrid
+              fields={[
+                { label: "Medical specialty", value: humanize(doctor.medicalSpecialty) },
+                { label: "General consultation", value: yesNo(doctor.generalConsultation) },
+                { label: "Years of practice", value: doctor.yearsOfPractice },
+                { label: "Degree / qualification", value: doctor.degree },
+                { label: "University / medical school", value: doctor.university },
+                { label: "Medical license number", value: doctor.medicalLicenseNumber },
+                { label: "Licensing body", value: doctor.licensingBody },
+                {
+                  label: "Affiliate hospital",
+                  value: doctor.affiliateHospital ? hospitalName ?? doctor.affiliateHospital : undefined,
+                },
+                { label: "Consultation availability", value: doctor.consultationAvailability },
+              ]}
+            />
+            <div className="mt-6 border-t border-[#F0F1F8] pt-5">
+              <h3 className="mb-2 text-xs text-[#7A819F]">Biography / professional summary</h3>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-[#1E1E1E]">
+                {doctor.biography || <span className="text-[#B4B8CC]">Not provided</span>}
+              </p>
+            </div>
+          </Card>
+
+          <Card title="Documents">
+            <DocumentGrid
+              documents={[
+                { label: "Medical license", src: doctor.medicalLicenseImage },
+                { label: "Proof of identification", src: doctor.proofOfIdentificationImage },
+                { label: "Proof of qualification", src: doctor.proofOfQualificationImage },
+              ]}
+            />
+          </Card>
+
+          <Card title="Bank Details">
+            <FieldGrid
+              fields={[
+                { label: "Bank name", value: doctor.bankName },
+                { label: "Account name", value: doctor.recipientName },
+                { label: "Account number", value: doctor.accountNumber },
+              ]}
+            />
+          </Card>
+        </div>
+
+        <ReviewPanel
+          subjectName={fullName}
+          noun="application"
+          status={doctor.status}
+          facts={[
+            { label: "Agreed to terms", value: yesNo(doctor.agreeToTerms) },
+            { label: "Consent to Liferail", value: yesNo(doctor.consentToLiferail) },
+            { label: "Can practice", value: yesNo(doctor.canPractice) },
+            { label: "Submitted", value: formatDate(doctor.createdAt) },
+          ]}
+          missingRequirements={doctor.missingRequirements}
+          reviewedAt={doctor.reviewedAt}
+          rejectionReason={doctor.rejectionReason}
+          onApprove={handleApprove}
+          onReject={handleReject}
+        />
+      </div>
     </section>
   )
 }

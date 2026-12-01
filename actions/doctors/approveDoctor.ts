@@ -2,7 +2,13 @@ import type { AxiosError } from "axios";
 
 import { doctorAxiosInstance } from "@shared/lib/axiosInstance";
 
-export type DoctorStatus = "PENDING_VERIFICATION" | (string & {});
+export type DoctorStatus =
+  | "PENDING_VERIFICATION"
+  | "PENDING_LICENSE"
+  | "PENDING_APPROVAL"
+  | "ACTIVE"
+  | "SUSPENDED"
+  | "REJECTED";
 
 export type Doctor = {
   id: string;

@@ -11,10 +11,24 @@ export interface DoctorCardProps {
 
 const statusStyles: Record<string, string> = {
   ACTIVE: "bg-green-100 text-green-700",
+  APPROVED: "bg-green-100 text-green-700",
   PENDING: "bg-yellow-100 text-yellow-700",
+  PENDING_APPROVAL: "bg-yellow-100 text-yellow-700",
+  PENDING_ONBOARDING: "bg-yellow-100 text-yellow-700",
+  PENDING_VERIFICATION: "bg-yellow-100 text-yellow-700",
   INACTIVE: "bg-gray-100 text-gray-500",
   SUSPENDED: "bg-red-100 text-red-700",
+  REJECTED: "bg-red-100 text-red-700",
+  DECLINED: "bg-red-100 text-red-700",
+  DELETED: "bg-gray-100 text-gray-500",
 }
+
+const formatStatus = (status: string) =>
+  status
+    .toLowerCase()
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ")
 
 export default function DoctorCard({ name, code, userType, status, onView }: DoctorCardProps) {
   const badge = status ? statusStyles[status] ?? "bg-gray-100 text-gray-600" : undefined
@@ -42,7 +56,7 @@ export default function DoctorCard({ name, code, userType, status, onView }: Doc
 
       {status && badge && (
         <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium", badge)}>
-          {status}
+          {formatStatus(status)}
         </span>
       )}
     </div>

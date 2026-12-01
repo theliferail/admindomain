@@ -1,6 +1,6 @@
 import type { AxiosError } from "axios";
 
-import axiosInstance from "@shared/lib/axiosInstance";
+import { laboratoryAxiosInstance } from "@shared/lib/axiosInstance";
 import type { Lab } from "./getlabsbyid";
 
 export type CreateLabPayload = {
@@ -38,7 +38,7 @@ export type CreateLabResponse = {
 
 export async function createLab(payload: CreateLabPayload) {
   try {
-    const { data } = await axiosInstance.post<CreateLabResponse>(
+    const { data } = await laboratoryAxiosInstance.post<CreateLabResponse>(
       "/laboratories",
       payload
     );
