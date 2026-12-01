@@ -1,6 +1,8 @@
 import type { AxiosError } from "axios";
 
-import axiosInstance from "@shared/lib/axiosInstance";
+import { pharmacyAxiosInstance } from "@shared/lib/axiosInstance";
+
+export type PharmacyStatus = "PENDING_APPROVAL" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 
 export type Pharmacy = {
   id: string;
@@ -27,7 +29,11 @@ export type Pharmacy = {
   businessPermitImage: string;
   agreeToTerms: boolean;
   consentToLiferail: boolean;
-  status: string;
+  status: PharmacyStatus;
+  adminUserId?: string;
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -41,7 +47,7 @@ export type GetPharmacyByIdResponse = {
 
 export async function getPharmacyById(id: string) {
   try {
-    const { data } = await axiosInstance.get<GetPharmacyByIdResponse>(
+    const { data } = await pharmacyAxiosInstance.get<GetPharmacyByIdResponse>(
       `/pharmacies/${id}`
     );
 

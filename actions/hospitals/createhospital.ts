@@ -1,6 +1,6 @@
 import type { AxiosError } from "axios";
 
-import axiosInstance from "@shared/lib/axiosInstance";
+import { hospitalAxiosInstance } from "@shared/lib/axiosInstance";
 import type { Hospital } from "./gethospitals";
 
 export type CreateHospitalPayload = {
@@ -40,7 +40,7 @@ export type CreateHospitalResponse = {
 
 export async function createHospital(payload: CreateHospitalPayload) {
   try {
-    const { data } = await axiosInstance.post<CreateHospitalResponse>(
+    const { data } = await hospitalAxiosInstance.post<CreateHospitalResponse>(
       "/hospitals",
       payload
     );

@@ -2,9 +2,9 @@ import type { AxiosError } from "axios";
 
 import axiosInstance from "@shared/lib/axiosInstance";
 
-export type InvitationStatus = "PENDING" | "ACCEPTED" | "EXPIRED";
+export type InvitationStatus = "PENDING" | "COMPLETED" | "EXPIRED";
 
-export type OrganizationType = "HOSPITAL" | "PHARMACY" | "LAB";
+export type OrganizationType = "HOSPITAL" | "PHARMACY" | "LABORATORY";
 
 export type PendingInvitation = {
   id: string;

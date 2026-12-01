@@ -1,6 +1,8 @@
 import type { AxiosError } from "axios";
 
-import axiosInstance from "@shared/lib/axiosInstance";
+import { laboratoryAxiosInstance } from "@shared/lib/axiosInstance";
+
+export type LabStatus = "PENDING_APPROVAL" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 
 export type Lab = {
   id: string;
@@ -27,7 +29,10 @@ export type Lab = {
   businessPermitImage: string;
   agreeToTerms: boolean;
   consentToLiferail: boolean;
-  status: string;
+  status: LabStatus;
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -41,7 +46,7 @@ export type GetLabByIdResponse = {
 
 export async function getLabById(id: string) {
   try {
-    const { data } = await axiosInstance.get<GetLabByIdResponse>(
+    const { data } = await laboratoryAxiosInstance.get<GetLabByIdResponse>(
       `/laboratories/${id}`
     );
 

@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation"
 import AdminLayout from "@/src/modules/dashboard/layout/AdminLayout"
 import PendingTaskDetail from "@/src/modules/dashboard/components/pages/Home/PendingTaskDetail"
 import type { TaskSection, TaskItem } from "@/src/modules/dashboard/components/pages/Home/PendingTaskDetail"
-import { fetchHospitals, type Hospital } from "@/actions/hospitals/gethospitals"
+import type { Hospital } from "@/actions/hospitals/gethospitals"
+import { fetchHospitalsByStatus } from "@/actions/hospitals/gethospitalsbystatus"
 
 export default function HospitalPendingTasks() {
   const router = useRouter()
@@ -15,28 +16,25 @@ export default function HospitalPendingTasks() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetchHospitals()
+    fetchHospitalsByStatus("PENDING_APPROVAL")
       .then((res) => setHospitals(res.data))
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false))
   }, [])
 
   const sections: TaskSection[] = useMemo(() => {
-    const grouped: Record<string, Hospital[]> = {}
-    for (const h of hospitals) {
-      const status = h.status || "UNKNOWN"
-      if (!grouped[status]) grouped[status] = []
-      grouped[status].push(h)
-    }
+    if (hospitals.length === 0) return []
 
-    return Object.entries(grouped).map(([status, items]) => ({
-      title: status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-      items: items.map((h) => ({
-        id: h.id,
-        name: h.hospitalName,
-        code: `#${h.id.slice(0, 6).toUpperCase()}`,
-      })),
-    }))
+    return [
+      {
+        title: "Pending Approval",
+        items: hospitals.map((h) => ({
+          id: h.id,
+          name: h.hospitalName,
+          code: `#${h.id.slice(0, 6).toUpperCase()}`,
+        })),
+      },
+    ]
   }, [hospitals])
 
   function handleView(item: TaskItem) {

@@ -6,7 +6,7 @@ export type InvitePayload = {
   businessName: string;
   businessEmail: string;
   businessPhone: string;
-  organizationType: "HOSPITAL" | "PHARMACY" | "LAB";
+  organizationType: "HOSPITAL" | "PHARMACY" | "LABORATORY";
 };
 
 export type InviteResponse = {
@@ -17,8 +17,8 @@ export type InviteResponse = {
     businessName: string;
     businessEmail: string;
     businessPhone: string;
-    organizationType: "HOSPITAL" | "PHARMACY" | "LAB";
-    status: "PENDING" | "ACCEPTED" | "EXPIRED";
+    organizationType: "HOSPITAL" | "PHARMACY" | "LABORATORY";
+    status: "PENDING" | "COMPLETED" | "EXPIRED";
     invitedByUserId: string;
     invitedByName: string;
     organizationId: string;

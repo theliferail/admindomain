@@ -15,7 +15,7 @@ import { Badge } from "@shared/components/ui/badge"
 import { Button } from "@shared/components/ui/button"
 import { cn } from "@shared/lib/utils"
 
-type BusinessType = "HOSPITAL" | "PHARMACY" | "LAB"
+type BusinessType = "HOSPITAL" | "PHARMACY" | "LABORATORY"
 
 type BusinessDetail = Hospital | Pharmacy | Lab
 
@@ -231,7 +231,7 @@ function getBusinessFields(type: BusinessType, data: BusinessDetail) {
 const typeLabel: Record<BusinessType, string> = {
   HOSPITAL: "Hospital",
   PHARMACY: "Pharmacy",
-  LAB: "Lab",
+  LABORATORY: "Laboratory",
 }
 
 export default function BusinessDetailModal({

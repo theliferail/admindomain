@@ -26,7 +26,9 @@ export default function AddBusinessPage() {
 
     setIsSubmitting(true);
     try {
-      const organizationType = businessType.toUpperCase() as "HOSPITAL" | "PHARMACY" | "LAB";
+      const organizationType = (
+        { Pharmacy: "PHARMACY", Lab: "LABORATORY", Hospital: "HOSPITAL" } as const
+      )[businessType];
       const result = await inviteOnboarding({
         businessName: businessName.trim(),
         businessEmail: email.trim(),

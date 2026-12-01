@@ -1,6 +1,10 @@
 import type { AxiosError } from "axios";
 
-import axiosInstance from "@shared/lib/axiosInstance";
+import { hospitalAxiosInstance } from "@shared/lib/axiosInstance";
+
+export type HospitalFacilityType = "PUBLIC" | "PRIVATE" | "TEACHING" | "SPECIALIST";
+
+export type HospitalStatus = "PENDING_APPROVAL" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 
 export type Hospital = {
   id: string;
@@ -8,7 +12,7 @@ export type Hospital = {
   licenseNumber: string;
   businessRegistrationNumber: string;
   accreditationBody: string;
-  facilityType: string;
+  facilityType: HospitalFacilityType;
   emailAddress: string;
   phoneNumber: string;
   emergencyContact: string;
@@ -29,7 +33,10 @@ export type Hospital = {
   businessPermitImage: string;
   agreeToTerms: boolean;
   consentToLiferail: boolean;
-  status: string;
+  status: HospitalStatus;
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -44,7 +51,7 @@ export type GetHospitalsResponse = {
 export async function fetchHospitals() {
   try {
     const { data } =
-      await axiosInstance.get<GetHospitalsResponse>("/hospitals");
+      await hospitalAxiosInstance.get<GetHospitalsResponse>("/hospitals");
 
     return data;
   } catch (error) {

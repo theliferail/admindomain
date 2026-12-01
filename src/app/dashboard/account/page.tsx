@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { ArrowLeft, ChevronDown, Search } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { ArrowLeft, Search } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 
@@ -13,7 +13,6 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@shared/components/ui/dropdown-menu"
@@ -25,18 +24,57 @@ import { fetchHospitals, type Hospital } from "@/actions/hospitals/gethospitals"
 import { fetchPharmacies } from "@/actions/pharmacies/getpharmacies"
 import type { Lab } from "@/actions/labs/getlabsbyid"
 import type { Pharmacy } from "@/actions/pharmacies/getpharmacybyid"
+import {
+  fetchOnboardingOrganizations,
+  type Organization,
+  type OrganizationType,
+} from "@/actions/onboarding/getOrganizations"
+import { linkOrganizations } from "@/actions/onboarding/linkOrganizations"
 
 import mobilefilterIcon from "@/public/mobilefilterIcon.svg"
 
 const STATUS_OPTIONS = ["ACTIVE", "PENDING", "INACTIVE", "SUSPENDED"] as const
 
-const ORG_TYPES = [
-  { value: "LAB", label: "Labs" },
-  { value: "PHARMACY", label: "Pharmacies" },
-  { value: "HOSPITAL", label: "Hospitals" },
-] as const
+type OrgType = "HOSPITAL" | "PHARMACY" | "LAB"
 
-type OrgType = (typeof ORG_TYPES)[number]["value"]
+/** Tab order: Doctors first, then these. */
+const ORG_TABS: {
+  value: OrgType
+  /** The matching `type` value on onboarding organisations. */
+  onboardingType: OrganizationType
+  label: string
+  singular: string
+  detailPath: string
+}[] = [
+  { value: "HOSPITAL", onboardingType: "HOSPITAL", label: "Hospitals", singular: "Hospital", detailPath: "/dashboard/hospital" },
+  { value: "PHARMACY", onboardingType: "PHARMACY", label: "Pharmacies", singular: "Pharmacy", detailPath: "/dashboard/pharmacy" },
+  { value: "LAB", onboardingType: "LABORATORY", label: "Laboratories", singular: "Laboratory", detailPath: "/dashboard/labs" },
+]
+
+type OrgRow = {
+  id: string
+  name: string
+  email: string
+  status: string
+  type: string
+  href: string
+}
+
+type OrgRecord = Omit<OrgRow, "type" | "href">
+
+const linkedIdFor: Record<OrgType, (o: Organization) => string | undefined> = {
+  HOSPITAL: (o) => o.hospitalId,
+  PHARMACY: (o) => o.pharmacyId,
+  LAB: (o) => o.labId,
+}
+
+function EmptyState({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-dashed border-[#DADBF7] bg-white py-12 text-center text-sm text-[#7A819F]">
+      {children}
+    </div>
+  )
+}
 
 export default function Account() {
   const router = useRouter()
@@ -48,11 +86,12 @@ export default function Account() {
   const [loadingDoctors, setLoadingDoctors] = useState(true)
 
   // Organisation state
-  const [orgType, setOrgType] = useState<OrgType>("LAB")
   const [labs, setLabs] = useState<Lab[]>([])
   const [pharmacies, setPharmacies] = useState<Pharmacy[]>([])
   const [hospitals, setHospitals] = useState<Hospital[]>([])
   const [loadingOrgs, setLoadingOrgs] = useState(true)
+  const [onboardingOrgs, setOnboardingOrgs] = useState<Organization[]>([])
+  const [orgErrors, setOrgErrors] = useState<Partial<Record<OrgType, string>>>({})
 
   useEffect(() => {
     fetchTotalUsers()
@@ -65,22 +104,34 @@ export default function Account() {
     let completed = 0
     const checkDone = () => {
       completed++
-      if (completed === 3) setLoadingOrgs(false)
+      if (completed === 4) setLoadingOrgs(false)
+    }
+
+    const recordError = (type: OrgType) => (err: unknown) => {
+      const message = err instanceof Error ? err.message : "Request failed."
+      console.error(`[Account Mgmt] Failed to load ${type}:`, err)
+      setOrgErrors((prev) => ({ ...prev, [type]: message }))
     }
 
     fetchLabs()
-      .then((res) => setLabs(res.data))
-      .catch(() => setLabs([]))
+      .then((res) => setLabs(res.data ?? []))
+      .catch(recordError("LAB"))
       .finally(checkDone)
 
     fetchPharmacies()
-      .then((res) => setPharmacies(res.data))
-      .catch(() => setPharmacies([]))
+      .then((res) => setPharmacies(res.data ?? []))
+      .catch(recordError("PHARMACY"))
       .finally(checkDone)
 
     fetchHospitals()
-      .then((res) => setHospitals(res.data))
-      .catch(() => setHospitals([]))
+      .then((res) => setHospitals(res.data ?? []))
+      .catch(recordError("HOSPITAL"))
+      .finally(checkDone)
+
+    // Invited organisations that may not have registered a hospital/pharmacy/lab yet.
+    fetchOnboardingOrganizations()
+      .then((res) => setOnboardingOrgs(res.data ?? []))
+      .catch((err) => console.warn("[Account Mgmt] Failed to load onboarding organisations:", err))
       .finally(checkDone)
   }, [])
 
@@ -96,12 +147,21 @@ export default function Account() {
     })
   }
 
+  // "PENDING" also matches PENDING_APPROVAL / PENDING_ONBOARDING, and "ACTIVE" matches APPROVED.
+  const matchesStatus = useCallback(
+    (status: string) =>
+      statusFilter.has(status) ||
+      (statusFilter.has("PENDING") && status.startsWith("PENDING")) ||
+      (statusFilter.has("ACTIVE") && status === "APPROVED"),
+    [statusFilter],
+  )
+
   // Filtered doctors
   const filteredDoctors = useMemo(() => {
     let filtered = doctors
 
     if (statusFilter.size > 0) {
-      filtered = filtered.filter((u) => statusFilter.has(u.status))
+      filtered = filtered.filter((u) => matchesStatus(u.status))
     }
 
     const q = query.trim().toLowerCase()
@@ -115,55 +175,107 @@ export default function Account() {
     }
 
     return filtered
-  }, [query, doctors, statusFilter])
+  }, [query, doctors, statusFilter, matchesStatus])
 
-  // Filtered organisations
-  const filteredOrgs = useMemo(() => {
+  // Onboarding organisations with their registered hospital/pharmacy/lab ID filled in.
+  const linkedOrgs = useMemo(
+    () => linkOrganizations(onboardingOrgs, { hospitals, pharmacies, labs }),
+    [onboardingOrgs, hospitals, pharmacies, labs],
+  )
+
+  // Filtered organisations, one list per tab
+  const orgRows = useMemo(() => {
     const q = query.trim().toLowerCase()
 
-    const filterByStatus = <T extends { status: string }>(items: T[]) =>
-      statusFilter.size > 0 ? items.filter((i) => statusFilter.has(i.status)) : items
-
-    if (orgType === "LAB") {
-      let filtered = filterByStatus(labs)
-      if (q) {
-        filtered = filtered.filter(
-          (l) =>
-            l.labName.toLowerCase().includes(q) ||
-            l.id.toLowerCase().includes(q) ||
-            l.emailAddress.toLowerCase().includes(q)
-        )
-      }
-      return filtered.map((l) => ({ id: l.id, name: l.labName, status: l.status, type: "Lab" as const }))
+    const records: Record<OrgType, OrgRecord[]> = {
+      HOSPITAL: hospitals.map((h) => ({ id: h.id, name: h.hospitalName, email: h.emailAddress, status: h.status })),
+      PHARMACY: pharmacies.map((p) => ({ id: p.id, name: p.pharmacyName, email: p.emailAddress, status: p.status })),
+      LAB: labs.map((l) => ({ id: l.id, name: l.labName, email: l.emailAddress, status: l.status })),
     }
 
-    if (orgType === "PHARMACY") {
-      let filtered = filterByStatus(pharmacies)
-      if (q) {
-        filtered = filtered.filter(
-          (p) =>
-            p.pharmacyName.toLowerCase().includes(q) ||
-            p.id.toLowerCase().includes(q) ||
-            p.emailAddress.toLowerCase().includes(q)
-        )
-      }
-      return filtered.map((p) => ({ id: p.id, name: p.pharmacyName, status: p.status, type: "Pharmacy" as const }))
-    }
+    const build = ({ value: type, onboardingType, singular, detailPath }: (typeof ORG_TABS)[number]): OrgRow[] => {
+      // Registered businesses from the hospital/pharmacy/laboratory services.
+      const registered = records[type].map((r) => ({
+        ...r,
+        type: singular,
+        href: `${detailPath}/${r.id}`,
+      }))
 
-    // HOSPITAL
-    let filtered = filterByStatus(hospitals)
-    if (q) {
-      filtered = filtered.filter(
-        (h) =>
-          h.hospitalName.toLowerCase().includes(q) ||
-          h.id.toLowerCase().includes(q) ||
-          h.emailAddress.toLowerCase().includes(q)
+      // Onboarding organisations that don't have a registered record (yet).
+      const registeredIds = new Set(records[type].map((r) => r.id))
+      const onboarding = linkedOrgs
+        .filter((o) => o.type === onboardingType)
+        .filter((o) => {
+          const id = linkedIdFor[type](o)
+          return !id || !registeredIds.has(id)
+        })
+        .map((o) => {
+          const id = linkedIdFor[type](o)
+          return {
+            id: o.id,
+            name: o.name,
+            email: o.email,
+            status: o.status,
+            type: singular,
+            href: id ? `${detailPath}/${id}` : "/dashboard/onboarding",
+          }
+        })
+
+      return [...registered, ...onboarding].filter(
+        (row) =>
+          (statusFilter.size === 0 || matchesStatus(row.status)) &&
+          (!q ||
+            (row.name ?? "").toLowerCase().includes(q) ||
+            row.id.toLowerCase().includes(q) ||
+            (row.email ?? "").toLowerCase().includes(q)),
       )
     }
-    return filtered.map((h) => ({ id: h.id, name: h.hospitalName, status: h.status, type: "Hospital" as const }))
-  }, [query, orgType, labs, pharmacies, hospitals, statusFilter])
 
-  const orgLabel = ORG_TYPES.find((o) => o.value === orgType)?.label ?? "Labs"
+    return Object.fromEntries(ORG_TABS.map((tab) => [tab.value, build(tab)])) as Record<
+      OrgType,
+      OrgRow[]
+    >
+  }, [query, labs, pharmacies, hospitals, linkedOrgs, statusFilter, matchesStatus])
+
+  const renderOrgTab = ({ value, label }: (typeof ORG_TABS)[number]) => {
+    const rows = orgRows[value]
+    const error = orgErrors[value]
+    const name = label.toLowerCase()
+
+    if (loadingOrgs) return <EmptyState>Loading {name}…</EmptyState>
+
+    if (rows.length === 0 && error) {
+      return (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-12 text-center text-sm text-red-600">
+          Couldn&apos;t load {name}: {error}
+        </div>
+      )
+    }
+
+    if (rows.length === 0) return <EmptyState>No {name} found.</EmptyState>
+
+    return (
+      <div className="flex flex-col gap-3">
+        {error && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Showing onboarding records only. Couldn&apos;t load registered {name}: {error}
+          </p>
+        )}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {rows.map((org) => (
+            <DoctorCard
+              key={org.id}
+              name={org.name}
+              code={org.id}
+              userType={org.type}
+              status={org.status}
+              onView={() => router.push(org.href)}
+            />
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <AdminLayout>
@@ -238,25 +350,25 @@ export default function Account() {
         </header>
 
         <Tabs defaultValue="doctors">
-          <TabsList>
-            <TabsTrigger value="doctors">
-              Doctors ({filteredDoctors.length})
-            </TabsTrigger>
-            <TabsTrigger value="organisations">
-              Organisations ({filteredOrgs.length})
-            </TabsTrigger>
-          </TabsList>
+          <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <TabsList className="w-max">
+              <TabsTrigger value="doctors">
+                Doctors ({filteredDoctors.length})
+              </TabsTrigger>
+              {ORG_TABS.map((tab) => (
+                <TabsTrigger key={tab.value} value={tab.value}>
+                  {tab.label} ({loadingOrgs ? "…" : orgRows[tab.value].length})
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
 
           {/* Doctors Tab */}
           <TabsContent value="doctors">
             {loadingDoctors ? (
-              <div className="rounded-xl border border-dashed border-[#DADBF7] bg-white py-12 text-center text-sm text-[#7A819F]">
-                Loading doctors…
-              </div>
+              <EmptyState>Loading doctors…</EmptyState>
             ) : filteredDoctors.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#DADBF7] bg-white py-12 text-center text-sm text-[#7A819F]">
-                No doctor accounts found.
-              </div>
+              <EmptyState>No doctor accounts found.</EmptyState>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {filteredDoctors.map((user) => (
@@ -273,65 +385,12 @@ export default function Account() {
             )}
           </TabsContent>
 
-          {/* Organisations Tab */}
-          <TabsContent value="organisations" className="space-y-4">
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-medium text-[#5B5F79]">Type:</span>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="flex items-center gap-2 rounded-lg border-[#DADBF7] px-4 py-2 text-sm font-medium text-[#2B2F4A]"
-                  >
-                    {orgLabel}
-                    <ChevronDown className="h-4 w-4 text-[#A1A5C5]" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-40">
-                  {ORG_TYPES.map((org) => (
-                    <DropdownMenuItem
-                      key={org.value}
-                      onClick={() => setOrgType(org.value)}
-                      className={orgType === org.value ? "font-semibold text-[#0954EB]" : ""}
-                    >
-                      {org.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            {loadingOrgs ? (
-              <div className="rounded-xl border border-dashed border-[#DADBF7] bg-white py-12 text-center text-sm text-[#7A819F]">
-                Loading organisations…
-              </div>
-            ) : filteredOrgs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#DADBF7] bg-white py-12 text-center text-sm text-[#7A819F]">
-                No {orgLabel.toLowerCase()} found.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {filteredOrgs.map((org) => (
-                  <DoctorCard
-                    key={org.id}
-                    name={org.name}
-                    code={org.id}
-                    userType={org.type}
-                    status={org.status}
-                    onView={() =>
-                      router.push(
-                        orgType === "LAB"
-                          ? `/dashboard/labs/${org.id}`
-                          : orgType === "PHARMACY"
-                            ? `/dashboard/pharmacy/${org.id}`
-                            : `/dashboard/hospital/${org.id}`
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </TabsContent>
+          {/* Hospitals, Pharmacies and Laboratories Tabs */}
+          {ORG_TABS.map((tab) => (
+            <TabsContent key={tab.value} value={tab.value}>
+              {renderOrgTab(tab)}
+            </TabsContent>
+          ))}
         </Tabs>
       </section>
     </AdminLayout>
